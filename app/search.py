@@ -1,3 +1,4 @@
+from app import inventory
 from app.domain.contracts import DEMOS
 from app.domain.engine import evaluate
 from app.errors import BusinessError, Missing
@@ -36,13 +37,19 @@ def live_search(db, query, actor):
     current = active(db)
     if current is None:
         raise Missing("Publish a catalog before searching")
-    rows = checked_snapshot(db, current)
+    snapshot = checked_snapshot(db, current)
     policy = get(db, current["revision"])
     context = context_for(actor, current, query)
     label = query.get("text", "") or ""
     if isinstance(label, str):
         context["lexical_ids"] = lookup(db, current["generation"], label)
-    result = execute(query, [body for _, _, body in rows], policy, context)
+    # Recommended routes always come from the published snapshot.  Verification
+    # receipts are evidence: read their latest head state so late arrivals and
+    # corrections (including ones recorded while a route draft is unpublished)
+    # affect the very next ranking, subject to version-signature matching.
+    route_rows = [body for _, _, body in snapshot if body.get("kind") == "route"]
+    records = route_rows + inventory.receipts_at_head(db)
+    result = execute(query, records, policy, context)
     return {**result, "generation": current["generation"], "revision": current["revision"],
             "snapshot": current["checksum"]}
 

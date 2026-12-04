@@ -36,6 +36,26 @@ def materialized(db, generation):
         "SELECT * FROM release_documents WHERE generation=? ORDER BY document_id", (generation,))]
 
 
+def latest_published_routes(db):
+    """Most recent published body per route id, including routes since withdrawn.
+
+    A tombstoned route disappears from the live snapshot, but a late verification
+    receipt must still be attributed to the last version that was recommended.
+    """
+    rows = db.execute(
+        "SELECT rd.document_id AS document_id, rd.body AS body FROM release_documents rd "
+        "JOIN (SELECT document_id, MAX(generation) AS generation FROM release_documents "
+        "      GROUP BY document_id) AS latest "
+        "  ON latest.document_id = rd.document_id AND latest.generation = rd.generation"
+    ).fetchall()
+    routes = {}
+    for row in rows:
+        body = load(row["body"])
+        if body.get("kind") == "route":
+            routes[row["document_id"]] = body
+    return routes
+
+
 def checked_snapshot(db, release):
     rows = materialized(db, release["generation"])
     if snapshot_digest(rows) != release["checksum"]:

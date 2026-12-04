@@ -33,8 +33,29 @@ class GuideTests(unittest.TestCase):
         actor = {"actor": "station-a"}
         saved = apply("verify-arrival", payload, RECORDS, POLICY, actor)
         self.assertEqual(apply("verify-arrival", payload, RECORDS + saved["changes"], POLICY, actor)["changes"], [])
+        # The same receipt number may correct its arrival status: it becomes a new
+        # revision of the same receipt id instead of being rejected.
+        corrected = apply("verify-arrival", {**payload, "arrived": True},
+                          RECORDS + saved["changes"], POLICY, actor)
+        self.assertEqual(len(corrected["changes"]), 1)
+        updated = corrected["changes"][0]
+        self.assertEqual(updated["id"], saved["changes"][0]["id"])
+        self.assertTrue(updated["arrived"])
+        rows = RECORDS + [updated]
+        result = self.search(records=rows)
+        river = next(item for item in result["items"] if item["id"] == "TG-RIVER")
+        self.assertEqual((river["evidence"], river["estimated_arrival"]), (1, 0.72))
+
+    def test_same_receipt_other_content_still_rejected(self):
+        payload = {"route": "TG-RIVER", "minute": 493, "arrived": False, "receipt": "check-2"}
+        actor = {"actor": "station-a"}
+        saved = apply("verify-arrival", payload, RECORDS, POLICY, actor)
         with self.assertRaises(ValueError):
-            apply("verify-arrival", {**payload, "arrived": True}, RECORDS + saved["changes"], POLICY, actor)
+            apply("verify-arrival", {**payload, "minute": 494},
+                  RECORDS + saved["changes"], POLICY, actor)
+        with self.assertRaises(ValueError):
+            apply("verify-arrival", {**payload, "route": "TG-COVER"},
+                  RECORDS + saved["changes"], POLICY, actor)
 
     def test_closure_overrides_positive_calibration(self):
         changed = apply("close-route", {"route": "TG-COVER", "reason": "路面维修"}, RECORDS, POLICY, {})

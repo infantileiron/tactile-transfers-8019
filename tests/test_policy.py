@@ -1,4 +1,4 @@
-from app.domain.contracts import COMMANDS, DEMOS, POLICY, RECORDS
+from app.domain.contracts import DEMOS, POLICY, RECORDS
 from app.access import Actor
 from app.errors import BusinessError, Conflict, Forbidden
 from tests.support import CatalogCase, EDITOR, PREVIEWER, VIEWER, nonempty_example
@@ -82,7 +82,9 @@ class PolicyTests(CatalogCase):
         generation = self.seed()
         record = RECORDS[0]
         self.edit("ingest", {"events": [{"id": record["id"], "sequence": 2, "record": record}]}, "draft")
-        payload = {"command": next(iter(COMMANDS)), "expected_generation": generation, "payload": {}}
+        # Route mutation commands still hit the draft-parity guard and must not
+        # publish the pending draft; receipt collection has its own draft path.
+        payload = {"command": "close-route", "expected_generation": generation, "payload": {}}
         with self.assertRaisesRegex(Conflict, "draft differs"):
             self.edit("operate", payload, "draft-conflict")
         self.assertEqual(self.catalog.status()["generation"], generation)

@@ -65,6 +65,40 @@ def rows_at_head(db):
         "SELECT id,sequence,body FROM documents WHERE withdrawn=0 ORDER BY id")]
 
 
+def receipts_at_head(db):
+    """Latest state of every receipt document (corrections upsert the same id).
+
+    Receipts are operational evidence and are read straight from the head table
+    so that arrivals recorded against an unpublished draft still influence the
+    next ranking; route candidates themselves remain the published snapshot.
+    """
+    receipts = []
+    for row in db.execute("SELECT body FROM documents WHERE withdrawn=0 ORDER BY id"):
+        record = load(row["body"])
+        if record.get("kind") == "receipt":
+            receipts.append(record)
+    return receipts
+
+
+def latest_route_bodies_from_changes(db):
+    """Newest route-kind body stored in the change log per document id.
+
+    Fallback attribution source for a route that was ingested (and later
+    tombstoned) but never part of a published snapshot.
+    """
+    routes = {}
+    for row in db.execute("SELECT document_id, body FROM changes ORDER BY change_no DESC"):
+        if row["document_id"] in routes:
+            continue
+        try:
+            body = load(row["body"])
+        except BusinessError:
+            continue
+        if body.get("kind") == "route":
+            routes[row["document_id"]] = body
+    return routes
+
+
 def change_number(db):
     return db.execute("SELECT COALESCE(MAX(change_no), 0) FROM changes").fetchone()[0]
 
